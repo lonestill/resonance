@@ -1,0 +1,93 @@
+# Resonance
+
+Локальный десктопный плеер для macOS, Windows и Linux на **Rust + Tauri 2** с интерфейсом Material Design 3.
+
+Сканирует папки на диске, читает и редактирует теги, строит палитру под текущую обложку, крутит Web Audio DSP и при необходимости качает треки и плейлисты через `yt-dlp` — без обязательного Homebrew, системного Python или платных подписок.
+
+<p align="center">
+  <img src="docs/screenshots/home-dark.png" width="49%" alt="Главная и плеер (тёмная тема)" />
+  <img src="docs/screenshots/now-playing-vibe.png" width="49%" alt="Now Playing с WebGL-фоном Vibe и LRC-текстами" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/albums-light.png" width="49%" alt="Альбомы (светлая тема, Material You)" />
+  <img src="docs/screenshots/importer-dark.png" width="49%" alt="Загрузчик YouTube / Яндекс Музыка / Spotify" />
+</p>
+
+## Возможности
+
+- **Библиотека и теги**: многопоточный обход папок (`walkdir` + `lofty`), контент-адресный кэш обложек, группировка альбомов, фильтр синглов, недавно добавленные по `mtime`, редактирование тегов (одиночное и батчем по альбому/артисту), импорт и экспорт `.m3u` / `.m3u8`.
+- **Звуковой тракт (Web Audio API)**: две деки для плавного кроссфейда (`0–12 с`), 10-полосный эквалайзер с пресетами и лимитером, нормализация громкости, очередь воспроизведения с перетаскиванием и продолжением очереди по текущему списку.
+- **Оформление Material Design 3**: 34 цветовые роли из одного seed-цвета (`@material/material-color-utilities`), светлая/тёмная/системная темы, режим «Хамелеон» с извлечением доминантного и акцентного цветов из обложки, WebGL-шейдер **Vibe** в полноэкранном Now Playing.
+- **Тексты песен**: чтение встроенных и `.lrc` файлов, караоке с кликом по строке для перемотки, поиск и сохранение через LRCLIB с запоминанием уточнённого запроса.
+- **Встроенный загрузчик**: YouTube / YouTube Music (`LM`), Яндекс Музыка (публичные и закрытые плейлисты через cookies браузера или `cookies.txt`), Spotify (разбор embed-метаданных + поиск на YouTube), SoundCloud и прямой поиск. Поддерживает параллельные очереди, режим перекачки только при расхождении обложки или длительности, а при первом запуске сам скачивает `yt-dlp`, `FFmpeg`/`FFprobe` и `Deno` в `app_data_dir/bin`.
+- **Автообновления**: проверка подписанного `latest.json` из GitHub Releases через `tauri-plugin-updater` с Ed25519-верификацией перед установкой.
+
+<p align="center">
+  <img src="docs/screenshots/settings-dark.png" width="76%" alt="Настройки: компоненты загрузки, горячие клавиши и автообновления" />
+</p>
+
+## Горячие клавиши
+
+| Клавиша | Действие |
+|---|---|
+| `⌘ K` / `Ctrl K` | Палитра команд |
+| `Space` | Плей / пауза |
+| `←` / `→` | Перемотка −5 / +5 с |
+| `⌘ F` / `Ctrl F` | Поиск по библиотеке |
+| `Esc` | Назад / закрыть диалог |
+
+## Установка (macOS)
+
+Скачайте `.dmg` из [Releases](https://github.com/lonestill/resonance/releases) и перетащите `Resonance.app` в папку **Программы (`/Applications`)**.
+
+Сборка подписана локальной ad-hoc подписью без платного сертификата Apple Developer ID, поэтому при первом запуске macOS Gatekeeper может заблокировать приложение. Открыть его нужно один раз через **ПКМ → Открыть** (или снять карантин командой):
+
+```bash
+xattr -cr /Applications/Resonance.app
+```
+
+> Чтобы работало автообновление на macOS, `Resonance.app` должен лежать в `/Applications`, а не запускаться напрямую из смонтированного `.dmg`.
+
+## Безопасность
+
+Локальная медиатека, обложки, тексты и настройки хранятся на диске. Файлы отдаются в webview только через `asset:`-протокол Tauri из папок, которые пользователь явно добавил в библиотеку (`asset_protocol_scope().allow_directory()`).
+
+## Сборка из исходников
+
+Требования: Node.js 22+, Rust stable, на Linux — пакеты Tauri (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`, `libxdo-dev`, `patchelf`).
+
+```bash
+npm ci
+npm run tauri dev      # разработка
+npm run tauri build    # .app / .dmg / .exe / .AppImage
+```
+
+Проверка без сборки бандла:
+
+```bash
+npx tsc --noEmit
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Выпуск релиза (CI)
+
+Workflow [.github/workflows/release.yml](.github/workflows/release.yml) собирает подписанные артефакты и `latest.json` под macOS (ARM64 + Intel), Windows и Linux при пуше тега вида `v*`:
+
+1. Секрет `TAURI_SIGNING_PRIVATE_KEY` (приватный ключ под пару к `plugins.updater.pubkey` в `src-tauri/tauri.conf.json`) и при наличии `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` должны быть добавлены в GitHub Repository Secrets.
+2. Повысить версию в `package.json`, `src-tauri/tauri.conf.json` и `src-tauri/Cargo.toml`.
+3. Поставить и запушить тег `git tag v0.1.1 && git push origin v0.1.1`.
+
+## Структура проекта
+
+```text
+src/                 TypeScript-фронтенд, Web Audio DSP, WebGL Vibe, темы MD3, UI апдейтера
+src-tauri/src/
+  lib.rs             IPC-команды, состояние, scope asset-протокола и плагины Tauri
+  library.rs         Сканер Walkdir + Lofty, кэш обложек по хэшу, запись тегов
+  downloader.rs      Импорт (yt-dlp/Яндекс/Spotify), детектор дублей, автоустановщик утилит
+  telemetry.rs       SHA-256 HWID и неблокирующий стартовый пинг
+  store.rs           Атомарное хранение настроек, плейлистов и счётчиков в JSON
+  model.rs           Общие структуры и санитайзер настроек
+worker/              Cloudflare Worker + D1 схема для обезличенного учёта установок
+```
