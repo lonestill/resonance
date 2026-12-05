@@ -1,5 +1,7 @@
 # Resonance
 
+[![Build](https://github.com/lonestill/resonance/actions/workflows/build.yml/badge.svg)](https://github.com/lonestill/resonance/actions/workflows/build.yml)
+
 Локальный десктопный плеер для macOS, Windows и Linux на **Rust + Tauri 2** с интерфейсом Material Design 3.
 
 Сканирует папки на диске, читает и редактирует теги, строит палитру под текущую обложку, крутит Web Audio DSP и при необходимости качает треки и плейлисты через `yt-dlp` — без обязательного Homebrew, системного Python или платных подписок.
