@@ -94,7 +94,7 @@ where
                             out.push(track);
                         }
                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                        if n % 8 == 0 || n == total {
+                        if n.is_multiple_of(8) || n == total {
                             progress(n, total);
                         }
                     }
@@ -132,11 +132,7 @@ pub fn read_track(path: &Path, covers_dir: &Path) -> Option<Track> {
     let tagged = Probe::open(path).ok()?.read().ok()?;
 
     let props = tagged.properties();
-    let duration_ms = props
-        .duration()
-        .as_millis()
-        .try_into()
-        .unwrap_or(0u64);
+    let duration_ms = props.duration().as_millis().try_into().unwrap_or(0u64);
     let bitrate = props.audio_bitrate().or_else(|| props.overall_bitrate());
     let sample_rate = props.sample_rate().filter(|&v| v > 0);
     let bit_depth = props.bit_depth().filter(|&v| v > 0);
@@ -306,7 +302,12 @@ pub fn write_tags(args: &TagUpdate) -> Result<(), String> {
         tag.remove_key(ItemKey::AlbumArtist);
     }
 
-    match args.genre.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+    match args
+        .genre
+        .as_deref()
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+    {
         Some(g) => tag.set_genre(g.to_string()),
         None => tag.remove_genre(),
     }
@@ -357,7 +358,11 @@ pub fn write_cover(path: &Path, image_bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn write_artist_batch(path: &Path, artist: &str, album_artist: Option<&str>) -> Result<(), String> {
+pub fn write_artist_batch(
+    path: &Path,
+    artist: &str,
+    album_artist: Option<&str>,
+) -> Result<(), String> {
     let mut tagged = Probe::open(path)
         .map_err(|e| e.to_string())?
         .read()
@@ -435,12 +440,12 @@ fn split_stem(stem: &str) -> Option<(String, String)> {
             }
         }
     }
-    if stem.matches('-').count() == 1 {
-        if let Some((left, right)) = stem.split_once('-') {
-            let (left, right) = (left.trim(), right.trim());
-            if left.chars().count() >= 2 && right.chars().count() >= 2 {
-                return Some((left.to_string(), right.to_string()));
-            }
+    if stem.matches('-').count() == 1
+        && let Some((left, right)) = stem.split_once('-')
+    {
+        let (left, right) = (left.trim(), right.trim());
+        if left.chars().count() >= 2 && right.chars().count() >= 2 {
+            return Some((left.to_string(), right.to_string()));
         }
     }
     None
@@ -529,8 +534,20 @@ fn clean_norm_part(raw: &str) -> String {
             let end = start + 1 + rel_end;
             let inner = s[start + 1..end].to_string();
             let noise = [
-                "official", "audio", "video", "lyric", "visualizer", "feat", "ft.",
-                "prod.", "slowed", "reverb", "sped up", "remix", "лучшая версия", "клип",
+                "official",
+                "audio",
+                "video",
+                "lyric",
+                "visualizer",
+                "feat",
+                "ft.",
+                "prod.",
+                "slowed",
+                "reverb",
+                "sped up",
+                "remix",
+                "лучшая версия",
+                "клип",
             ];
             if noise.iter().any(|k| inner.contains(k)) {
                 s.replace_range(start..=end, " ");
@@ -565,10 +582,11 @@ pub fn match_keys(artist: &str, title: &str) -> Vec<String> {
     if !na.is_empty() && !nt.is_empty() {
         keys.push(format!("{na}\u{1}{nt}"));
         // Also catch reversed or primary-artist matches ("Artist1, Artist2" -> "Artist1").
-        if let Some(primary) = artist.split(',').next().map(clean_norm_part) {
-            if !primary.is_empty() && primary != na {
-                keys.push(format!("{primary}\u{1}{nt}"));
-            }
+        if let Some(primary) = artist.split(',').next().map(clean_norm_part)
+            && !primary.is_empty()
+            && primary != na
+        {
+            keys.push(format!("{primary}\u{1}{nt}"));
         }
     }
     // Fallback if title itself encodes "Artist - Title" (common on YouTube).

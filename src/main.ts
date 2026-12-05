@@ -3004,6 +3004,15 @@ player.on('error', () => {
   snackbar('Не удалось воспроизвести файл — возможно, формат не поддерживается');
 });
 
+// WKWebView can leave the audio session interrupted after sleep, a device
+// switch, or returning from another app; re-arm it on the next user activity.
+window.addEventListener('focus', () => {
+  if (player.playing) player.resumeAudio();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && player.playing) player.resumeAudio();
+});
+
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------

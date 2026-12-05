@@ -14,22 +14,12 @@ const FILE_NAME: &str = "resonance.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Data {
     pub settings: Settings,
     pub playlists: Vec<Playlist>,
     pub favorites: BTreeSet<String>,
     pub play_counts: BTreeMap<String, u32>,
-}
-
-impl Default for Data {
-    fn default() -> Self {
-        Self {
-            settings: Settings::default(),
-            playlists: Vec::new(),
-            favorites: BTreeSet::new(),
-            play_counts: BTreeMap::new(),
-        }
-    }
 }
 
 pub struct Store {
@@ -76,7 +66,7 @@ impl Store {
     }
 
     pub fn replace_tracks(&mut self, mut tracks: Vec<Track>) {
-        tracks.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+        tracks.sort_by_key(|a| a.path.to_lowercase());
         self.tracks = tracks;
     }
 

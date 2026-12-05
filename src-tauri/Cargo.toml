@@ -36,5 +36,8 @@ tauri-plugin-process = "2.4.0"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# A panic in any background task must not take down the whole player.
+# Tokio catches task panics when unwinding is enabled; abort would turn a
+# recoverable command failure into an immediate app crash.
+panic = "unwind"
 strip = true

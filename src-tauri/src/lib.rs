@@ -5,9 +5,9 @@
 //! webview only ever sees plain JSON and `asset:` URLs for the actual media.
 
 mod downloader;
-mod library;
-mod model;
-mod store;
+pub mod library;
+pub mod model;
+pub mod store;
 mod telemetry;
 
 use std::collections::HashMap;
@@ -69,6 +69,49 @@ impl AppState {
             settings: store.data.settings.clone(),
         }
     }
+}
+
+/// Write every panic (message, location and backtrace) to a bounded log file.
+/// A panic on a background thread otherwise leaves no trace at all, and a
+/// panic while unwinding can abort the process before the message is seen.
+fn install_panic_logger(data_dir: &Path) {
+    let log_path = data_dir.join("panic.log");
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        let entry = format!(
+            "\n=== panic on `{thread}` ===\nmessage: {payload}\nlocation: {location}\n{}\n",
+            std::backtrace::Backtrace::force_capture()
+        );
+
+        if let Ok(meta) = fs::metadata(&log_path)
+            && meta.len() > 256 * 1024
+        {
+            let _ = fs::rename(&log_path, log_path.with_extension("log.old"));
+        }
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(entry.as_bytes());
+            let _ = file.flush();
+        }
+        eprintln!("{entry}");
+    }));
 }
 
 fn scan_into(app: &AppHandle, state: &AppState, store: &mut Store) -> Vec<Track> {
@@ -288,25 +331,25 @@ fn lyrics_cache_path(lyrics_dir: &Path, path: &str) -> PathBuf {
 #[tauri::command(async)]
 fn get_lyrics(state: State<'_, AppState>, path: String) -> LyricsPayload {
     let sidecar = Path::new(&path).with_extension("lrc");
-    if let Ok(text) = fs::read_to_string(&sidecar) {
-        if !text.trim().is_empty() {
-            return LyricsPayload {
-                synced: has_lrc_timestamps(&text),
-                text,
-                source: "lrc".into(),
-            };
-        }
+    if let Ok(text) = fs::read_to_string(&sidecar)
+        && !text.trim().is_empty()
+    {
+        return LyricsPayload {
+            synced: has_lrc_timestamps(&text),
+            text,
+            source: "lrc".into(),
+        };
     }
 
     let cached = lyrics_cache_path(&state.lyrics_dir, &path);
-    if let Ok(text) = fs::read_to_string(&cached) {
-        if !text.trim().is_empty() {
-            return LyricsPayload {
-                synced: has_lrc_timestamps(&text),
-                text,
-                source: "cache".into(),
-            };
-        }
+    if let Ok(text) = fs::read_to_string(&cached)
+        && !text.trim().is_empty()
+    {
+        return LyricsPayload {
+            synced: has_lrc_timestamps(&text),
+            text,
+            source: "cache".into(),
+        };
     }
 
     if let Some(text) = library::read_embedded_lyrics(Path::new(&path)) {
@@ -434,7 +477,10 @@ fn export_m3u(state: State<'_, AppState>, id: String, dest: String) -> Result<us
     for track_id in &playlist.tracks {
         if let Some(track) = store.tracks.iter().find(|t| &t.id == track_id) {
             let secs = track.duration_ms / 1000;
-            out.push_str(&format!("#EXTINF:{secs},{} - {}\n{}\n", track.artist, track.title, track.path));
+            out.push_str(&format!(
+                "#EXTINF:{secs},{} - {}\n{}\n",
+                track.artist, track.title, track.path
+            ));
             count += 1;
         }
     }
@@ -478,10 +524,8 @@ fn import_m3u(
             let store = state.store.lock().map_err(|_| "store poisoned")?;
             store.tracks.iter().any(|t| t.id == id)
         };
-        if !exists {
-            if let Some(track) = library::read_track(&canon, &state.covers_dir) {
-                new_tracks.push(track);
-            }
+        if !exists && let Some(track) = library::read_track(&canon, &state.covers_dir) {
+            new_tracks.push(track);
         }
         ids.push(id);
     }
@@ -516,7 +560,10 @@ fn downloader_status() -> DownloaderStatus {
 }
 
 #[tauri::command(async)]
-fn install_dependencies(app: AppHandle, reinstall: Option<bool>) -> Result<DownloaderStatus, String> {
+fn install_dependencies(
+    app: AppHandle,
+    reinstall: Option<bool>,
+) -> Result<DownloaderStatus, String> {
     downloader::install_dependencies(&app, reinstall.unwrap_or(false))
 }
 
@@ -574,7 +621,12 @@ fn import_media(
     };
 
     let base_dir: PathBuf = {
-        if let Some(dir) = args.target_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(dir) = args
+            .target_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             PathBuf::from(dir)
         } else {
             let store = state.store.lock().map_err(|_| "store poisoned")?;
@@ -612,32 +664,33 @@ fn import_media(
         Some(format!("Старт: {norm_input} (дубликаты: {dup_mode})")),
     );
 
-    let collection_res: Result<downloader::RemoteCollection, String> =
-        if let Some((kind, id)) = downloader::parse_spotify_url(&norm_input) {
-            downloader::emit_progress(
-                &app,
-                &job_id,
-                true,
-                "Spotify",
-                "Читаю список треков…",
-                0,
-                1,
-                4.0,
-                &stats,
-                Some("Читаю метаданные Spotify…".into()),
-            );
-            downloader::fetch_spotify(&kind, &id)
-        } else if norm_input.contains("music.yandex.") {
-            downloader::fetch_yandex_collection(&app, &job_id, &norm_input, &attempts, &stats)
+    let collection_res: Result<downloader::RemoteCollection, String> = if let Some((kind, id)) =
+        downloader::parse_spotify_url(&norm_input)
+    {
+        downloader::emit_progress(
+            &app,
+            &job_id,
+            true,
+            "Spotify",
+            "Читаю список треков…",
+            0,
+            1,
+            4.0,
+            &stats,
+            Some("Читаю метаданные Spotify…".into()),
+        );
+        downloader::fetch_spotify(&kind, &id)
+    } else if norm_input.contains("music.yandex.") {
+        downloader::fetch_yandex_collection(&app, &job_id, &norm_input, &attempts, &stats)
+    } else {
+        let public_attempts = [(None, "YouTube".to_string())];
+        let (source, col_attempts): (String, &[(Option<String>, String)]) = if is_url {
+            (norm_input.clone(), &attempts)
         } else {
-            let public_attempts = [(None, "YouTube".to_string())];
-            let (source, col_attempts): (String, &[(Option<String>, String)]) = if is_url {
-                (norm_input.clone(), &attempts)
-            } else {
-                (format!("ytsearch1:{norm_input} audio"), &public_attempts)
-            };
-            downloader::resolve_yt_dlp_collection(&app, &job_id, &cancel, &source, col_attempts, &stats)
+            (format!("ytsearch1:{norm_input} audio"), &public_attempts)
         };
+        downloader::resolve_yt_dlp_collection(&app, &job_id, &cancel, &source, col_attempts, &stats)
+    };
 
     let collection = match collection_res {
         Ok(c) => c,
@@ -681,7 +734,9 @@ fn import_media(
             "▶ «{}» — треков: {}{}",
             collection.name,
             collection.items.len(),
-            active_cookie.map(|c| format!(" (cookies: {c})")).unwrap_or_default()
+            active_cookie
+                .map(|c| format!(" (cookies: {c})"))
+                .unwrap_or_default()
         )),
     );
 
@@ -909,13 +964,11 @@ fn import_media(
                     let canon_new = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
                     let canon_str = canon_new.to_string_lossy().to_string();
                     playlist_track_ids.push(canon_str.clone());
-                    if is_replacing {
-                        if let Some(ref ex) = existing {
-                            if ex.path != canon_str {
-                                let _ = fs::remove_file(&ex.path);
-                            }
-                            library::invalidate_cover_cache(ex, &state.covers_dir);
+                    if is_replacing && let Some(ref ex) = existing {
+                        if ex.path != canon_str {
+                            let _ = fs::remove_file(&ex.path);
                         }
+                        library::invalidate_cover_cache(ex, &state.covers_dir);
                     }
                     if let Some(fresh) = library::read_track(&canon_new, &state.covers_dir) {
                         for k in library::match_keys(&fresh.artist, &fresh.title) {
@@ -974,7 +1027,13 @@ fn import_media(
             Err(e) => {
                 stats.failed += 1;
                 failed.push(label.clone());
-                let short = e.lines().last().unwrap_or(&e).chars().take(90).collect::<String>();
+                let short = e
+                    .lines()
+                    .last()
+                    .unwrap_or(&e)
+                    .chars()
+                    .take(90)
+                    .collect::<String>();
                 downloader::emit_progress(
                     &app,
                     &job_id,
@@ -991,7 +1050,9 @@ fn import_media(
         }
     }
 
-    let _ = app.asset_protocol_scope().allow_directory(&base_canon, true);
+    let _ = app
+        .asset_protocol_scope()
+        .allow_directory(&base_canon, true);
     let folder_str = base_canon.to_string_lossy().to_string();
 
     let mut playlist_id: Option<String> = None;
@@ -1068,6 +1129,7 @@ pub fn run() {
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            install_panic_logger(&data_dir);
             let cache_dir = app.path().app_cache_dir()?;
             let covers_dir = cache_dir.join("covers");
             let lyrics_dir = cache_dir.join("lyrics");

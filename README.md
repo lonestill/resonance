@@ -48,6 +48,10 @@ xattr -cr /Applications/Resonance.app
 
 > Чтобы работало автообновление на macOS, `Resonance.app` должен лежать в `/Applications`, а не запускаться напрямую из смонтированного `.dmg`.
 
+## Диагностика
+
+Если плеер всё же упадёт, причина (сообщение, место и полный бэктрэйс) пишется в `~/Library/Application Support/com.resonance.player/panic.log` (на Windows — в `%APPDATA%\com.resonance.player\panic.log`, на Linux — в `~/.local/share/com.resonance.player/panic.log`). Паника в фоновой задаче не завершает приложение: она попадает в лог и отклоняет соответствующий вызов из интерфейса.
+
 ## Безопасность
 
 Локальная медиатека, обложки, тексты и настройки хранятся на диске. Файлы отдаются в webview только через `asset:`-протокол Tauri из папок, которые пользователь явно добавил в библиотеку (`asset_protocol_scope().allow_directory()`).
@@ -89,5 +93,15 @@ src-tauri/src/
   telemetry.rs       SHA-256 HWID и неблокирующий стартовый пинг
   store.rs           Атомарное хранение настроек, плейлистов и счётчиков в JSON
   model.rs           Общие структуры и санитайзер настроек
+  bin/resonance-mcp.rs  stdio MCP-сервер для AI-агентов (см. docs/mcp.md)
 worker/              Cloudflare Worker + D1 схема для обезличенного учёта установок
+.agents/             Кастомизации для Antigravity: скилл resonance-mcp + mcp-шаблон
 ```
+
+## MCP-сервер для AI-агентов
+
+`resonance-mcp` — локальный stdio MCP-сервер поверх той же библиотеки и store:
+поиск треков, чтение/правка тегов, тексты песен, избранное, плейлисты, экспорт
+`.m3u8`. Сборка, регистрация в **Antigravity** (`agy mcp add resonance …`) и
+полный список инструментов — в [docs/mcp.md](docs/mcp.md). Готовый скилл для
+агента: `.agents/skills/resonance-mcp/SKILL.md`.

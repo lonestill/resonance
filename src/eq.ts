@@ -44,6 +44,7 @@ const ZERO_METRICS: AudioMetrics = {
 
 export class AudioGraph {
   private ctx: AudioContext | null = null;
+  private decks: [HTMLAudioElement, HTMLAudioElement] | null = null;
   private deckGains: [GainNode, GainNode] | null = null;
   private sumGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
@@ -77,11 +78,43 @@ export class AudioGraph {
     return this.ctx !== null && !this.failed;
   }
 
+  /** Called when the window regains focus or media playback restarts. */
+  resume(): void {
+    if (this.ctx) this.resumeContext(this.ctx);
+  }
+
+  /** macOS/WKWebView reports `interrupted` after a device change or sleep. */
+  private resumeContext(ctx: AudioContext): void {
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      void ctx.resume().catch(() => {});
+    }
+  }
+
+  /** Fall back to plain element volume if the graph can no longer work. */
+  private disable(): void {
+    this.failed = true;
+    this.ctx = null;
+    this.deckGains = null;
+    this.sumGain = null;
+    this.limiter = null;
+    this.filters = [];
+    this.analyser = null;
+    this.masterGain = null;
+    this.bins = null;
+    this.decks?.forEach((deck) => {
+      deck.volume = this.volume;
+    });
+  }
+
   /** Lazily wires both <audio> decks through Web Audio on user playback. */
   ensure(decks: [HTMLAudioElement, HTMLAudioElement]): boolean {
     if (this.failed) return false;
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state === 'closed') {
+        this.disable();
+        return false;
+      }
+      this.resumeContext(this.ctx);
       return true;
     }
 
@@ -142,7 +175,16 @@ export class AudioGraph {
       analyser.connect(master);
       master.connect(ctx.destination);
 
+      ctx.onstatechange = () => {
+        if (ctx.state === 'closed') {
+          this.disable();
+          return;
+        }
+        this.resumeContext(ctx);
+      };
+
       this.ctx = ctx;
+      this.decks = decks;
       this.deckGains = [gainA, gainB];
       this.sumGain = sum;
       this.limiter = limiter;
@@ -152,11 +194,11 @@ export class AudioGraph {
       this.bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       this.applyNormalize(0);
 
-      if (ctx.state === 'suspended') void ctx.resume();
+      this.resumeContext(ctx);
       return true;
     } catch (error) {
       console.warn('Web Audio graph unavailable, falling back to native audio:', error);
-      this.failed = true;
+      this.disable();
       return false;
     }
   }

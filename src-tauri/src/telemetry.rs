@@ -53,7 +53,7 @@ fn sha256_hex(data: &[u8]) -> String {
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -121,12 +121,12 @@ fn read_os_machine_id() -> Option<String> {
         {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
-                if line.contains("IOPlatformUUID") {
-                    if let Some((_, rhs)) = line.split_once('=') {
-                        let val = rhs.trim().trim_matches('"').trim();
-                        if val.len() >= 16 {
-                            return Some(val.to_string());
-                        }
+                if line.contains("IOPlatformUUID")
+                    && let Some((_, rhs)) = line.split_once('=')
+                {
+                    let val = rhs.trim().trim_matches('"').trim();
+                    if val.len() >= 16 {
+                        return Some(val.to_string());
                     }
                 }
             }
@@ -275,7 +275,10 @@ mod tests {
         let a = compute_hwid(&tmp);
         let b = compute_hwid(&tmp);
         assert_eq!(a.len(), 64);
-        assert!(a.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
         assert_eq!(a, b);
         let _ = fs::remove_dir_all(&tmp);
     }

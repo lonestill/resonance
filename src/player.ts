@@ -19,6 +19,7 @@ export class Player {
   private listeners = new Map<EventName, Set<Listener>>();
   private frame = 0;
   private fadeFrame = 0;
+  private fadeRollback: (() => void) | null = null;
   private pauseTimer = 0;
   private fading = false;
   private vol = 0.85;
@@ -72,6 +73,11 @@ export class Player {
 
   get graphActive(): boolean {
     return this.graph.active;
+  }
+
+  /** Nudge Web Audio after sleep, device changes or returning to the window. */
+  resumeAudio(): void {
+    this.graph.resume();
   }
 
   on(event: 'audio', listener: (metrics: AudioMetrics) => void): () => void;
@@ -182,6 +188,8 @@ export class Player {
     this.pauseTimer = 0;
     this.ensureGraph();
     if (this.graph.active) {
+      const otherIdx: 0 | 1 = this.activeDeck === 0 ? 1 : 0;
+      this.graph.setDeckGain(otherIdx, 0, 0);
       this.graph.setDeckGain(this.activeDeck, 0, 0);
       this.graph.setDeckGain(this.activeDeck, 1, 0.09);
     }
@@ -385,6 +393,11 @@ export class Player {
       this.graph.setVolume(this.vol);
       this.decks[0].volume = 1;
       this.decks[1].volume = 1;
+    } else {
+      // Web Audio may have become unavailable after a device change: keep at
+      // least native playback audible instead of leaving element volumes at 1.
+      this.decks[0].volume = this.vol;
+      this.decks[1].volume = this.vol;
     }
   }
 
@@ -404,7 +417,14 @@ export class Player {
     this.pos = 0;
   }
 
+  private clearFadeRollback(): void {
+    if (!this.fadeRollback) return;
+    this.decks.forEach((deck) => deck.removeEventListener('error', this.fadeRollback!));
+    this.fadeRollback = null;
+  }
+
   private cancelFade(): void {
+    this.clearFadeRollback();
     if (this.fadeFrame) {
       cancelAnimationFrame(this.fadeFrame);
       this.fadeFrame = 0;
@@ -462,9 +482,34 @@ export class Player {
     if (nextPos === -1) return;
 
     const outIdx = this.activeDeck;
+    const outPos = this.pos;
     const inIdx: 0 | 1 = outIdx === 0 ? 1 : 0;
     const outDeck = this.decks[outIdx];
     const inDeck = this.decks[inIdx];
+
+    const rollback = () => {
+      if (!this.fading) return;
+      this.fading = false;
+      if (this.fadeFrame) {
+        cancelAnimationFrame(this.fadeFrame);
+        this.fadeFrame = 0;
+      }
+      this.clearFadeRollback();
+      // activeDeck was switched before play() resolved: put it back on the
+      // deck that is still actually producing sound.
+      this.pos = outPos;
+      this.activeDeck = outIdx;
+      this.graph.setDeckGain(inIdx, 0, 0);
+      this.graph.setDeckGain(outIdx, 1, 0);
+      inDeck.pause();
+      inDeck.removeAttribute('src');
+      inDeck.load();
+      this.syncMediaMetadata(this.current);
+      this.emit('track');
+      this.emit('time');
+    };
+    inDeck.addEventListener('error', rollback);
+    this.fadeRollback = rollback;
 
     this.fading = true;
     this.pos = nextPos;
@@ -474,6 +519,7 @@ export class Player {
     const nextTrack = this.current;
     if (!nextTrack) {
       this.fading = false;
+      this.clearFadeRollback();
       return;
     }
 
@@ -499,6 +545,7 @@ export class Player {
           } else {
             this.fadeFrame = 0;
             this.fading = false;
+            this.clearFadeRollback();
             outDeck.pause();
             outDeck.removeAttribute('src');
             outDeck.load();
@@ -508,11 +555,7 @@ export class Player {
         };
         this.fadeFrame = requestAnimationFrame(step);
       })
-      .catch(() => {
-        this.fading = false;
-        this.graph.setDeckGain(inIdx, 1, 0);
-        outDeck.pause();
-      });
+      .catch(rollback);
   }
 
   private startClock(): void {

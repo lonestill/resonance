@@ -10,8 +10,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -160,6 +160,7 @@ pub struct RemoteCollection {
     pub items: Vec<RemoteTrackItem>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn emit_progress(
     app: &AppHandle,
     job_id: &str,
@@ -203,7 +204,10 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
         candidates.push(PathBuf::from("/usr/local/bin").join(&file));
         candidates.push(PathBuf::from("/usr/bin").join(&file));
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) {
+    if let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    {
         candidates.push(home.join(".deno/bin").join(&file));
         candidates.push(home.join(".bun/bin").join(&file));
         candidates.push(home.join(".local/bin").join(&file));
@@ -235,7 +239,10 @@ pub fn find_js_runtime() -> Option<(&'static str, PathBuf)> {
 
 fn apply_js_runtime_arg(cmd: &mut Command) {
     if let Some((name, path)) = find_js_runtime() {
-        cmd.args(["--js-runtimes", &format!("{name}:{}", path.to_string_lossy())]);
+        cmd.args([
+            "--js-runtimes",
+            &format!("{name}:{}", path.to_string_lossy()),
+        ]);
     }
 }
 
@@ -245,7 +252,11 @@ fn non_empty_file(path: &Path) -> bool {
 
 fn collect_gecko_profiles(base: &Path, engine_label: &str, out: &mut Vec<BrowserCookieSource>) {
     let profiles_dir = base.join("Profiles");
-    let root = if profiles_dir.is_dir() { &profiles_dir } else { base };
+    let root = if profiles_dir.is_dir() {
+        &profiles_dir
+    } else {
+        base
+    };
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
@@ -259,7 +270,10 @@ fn collect_gecko_profiles(base: &Path, engine_label: &str, out: &mut Vec<Browser
         if !non_empty_file(&db) {
             continue;
         }
-        let mtime = db.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
+        let mtime = db
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(UNIX_EPOCH);
         let raw_name = entry.file_name().to_string_lossy().to_string();
         let short = raw_name
             .split_once('.')
@@ -268,7 +282,7 @@ fn collect_gecko_profiles(base: &Path, engine_label: &str, out: &mut Vec<Browser
             .to_string();
         found.push((mtime, dir, short));
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|item| std::cmp::Reverse(item.0));
     for (idx, (_, dir, short)) in found.into_iter().enumerate() {
         let label = if idx == 0 {
             format!("{engine_label} ({short})")
@@ -352,14 +366,62 @@ pub fn detect_cookie_browsers() -> Vec<BrowserCookieSource> {
         collect_gecko_profiles(&app_sup.join("Firefox"), "Firefox", &mut out);
 
         // Chromium-based browsers.
-        collect_chromium_profiles(&app_sup.join("Google/Chrome"), "chrome", "Google Chrome", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("BraveSoftware/Brave-Browser"), "brave", "Brave", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("Microsoft Edge"), "edge", "Microsoft Edge", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("Vivaldi"), "vivaldi", "Vivaldi", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("Chromium"), "chromium", "Chromium", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("com.operasoftware.Opera"), "opera", "Opera", false, &mut out);
-        collect_chromium_profiles(&app_sup.join("Arc/User Data"), "chrome", "Arc", true, &mut out);
-        collect_chromium_profiles(&app_sup.join("Yandex/YandexBrowser"), "chrome", "Яндекс Браузер", true, &mut out);
+        collect_chromium_profiles(
+            &app_sup.join("Google/Chrome"),
+            "chrome",
+            "Google Chrome",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("BraveSoftware/Brave-Browser"),
+            "brave",
+            "Brave",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("Microsoft Edge"),
+            "edge",
+            "Microsoft Edge",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("Vivaldi"),
+            "vivaldi",
+            "Vivaldi",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("Chromium"),
+            "chromium",
+            "Chromium",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("com.operasoftware.Opera"),
+            "opera",
+            "Opera",
+            false,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("Arc/User Data"),
+            "chrome",
+            "Arc",
+            true,
+            &mut out,
+        );
+        collect_chromium_profiles(
+            &app_sup.join("Yandex/YandexBrowser"),
+            "chrome",
+            "Яндекс Браузер",
+            true,
+            &mut out,
+        );
 
         // WebKit browsers (.binarycookies).
         let orion = home.join("Library/HTTPStorages/com.kagi.kagimacOS.binarycookies");
@@ -369,7 +431,8 @@ pub fn detect_cookie_browsers() -> Vec<BrowserCookieSource> {
                 label: "Orion".to_string(),
             });
         }
-        let safari_c = home.join("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies");
+        let safari_c = home
+            .join("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies");
         let safari_l = home.join("Library/Cookies/Cookies.binarycookies");
         if non_empty_file(&safari_c) || non_empty_file(&safari_l) {
             out.push(BrowserCookieSource {
@@ -530,10 +593,10 @@ pub fn parse_spotify_url(input: &str) -> Option<(String, String)> {
     let without_query = trimmed.split(['?', '#']).next()?;
     let parts: Vec<&str> = without_query.split('/').filter(|s| !s.is_empty()).collect();
     for (idx, part) in parts.iter().enumerate() {
-        if matches!(*part, "track" | "album" | "playlist") {
-            if let Some(id) = parts.get(idx + 1) {
-                return Some(((*part).to_string(), (*id).to_string()));
-            }
+        if matches!(*part, "track" | "album" | "playlist")
+            && let Some(id) = parts.get(idx + 1)
+        {
+            return Some(((*part).to_string(), (*id).to_string()));
         }
     }
     None
@@ -548,7 +611,10 @@ pub fn normalize_import_input(raw: &str) -> String {
 }
 
 pub fn apply_cookie_arg(cmd: &mut Command, cookie: Option<&str>) {
-    let Some(spec) = cookie.map(str::trim).filter(|s| !s.is_empty() && *s != "auto") else {
+    let Some(spec) = cookie
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "auto")
+    else {
         return;
     };
     if let Some(file_path) = spec.strip_prefix("file:") {
@@ -606,7 +672,10 @@ impl Drop for TempCookieFile {
 
 fn find_yt_dlp_python(yt_dlp: &Path) -> Option<String> {
     let raw = fs::read(yt_dlp).ok()?;
-    let end = raw.iter().position(|&b| b == b'\n').unwrap_or(raw.len().min(256));
+    let end = raw
+        .iter()
+        .position(|&b| b == b'\n')
+        .unwrap_or(raw.len().min(256));
     let line = std::str::from_utf8(&raw[..end]).ok()?.trim();
     let rest = line.strip_prefix("#!")?.trim();
     if let Some(after_env) = rest.strip_prefix("/usr/bin/env ") {
@@ -630,7 +699,10 @@ fn augmented_path() -> OsString {
         dirs.push(PathBuf::from("/opt/homebrew/bin"));
         dirs.push(PathBuf::from("/usr/local/bin"));
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) {
+    if let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    {
         for rel in [".deno/bin", ".bun/bin", ".local/bin"] {
             let p = home.join(rel);
             if p.is_dir() {
@@ -641,7 +713,8 @@ fn augmented_path() -> OsString {
     if let Some(cur) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&cur));
     }
-    std::env::join_paths(dirs).unwrap_or_else(|_| OsString::from("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"))
+    std::env::join_paths(dirs)
+        .unwrap_or_else(|_| OsString::from("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"))
 }
 
 fn export_netscape_cookies(spec: &str) -> Result<TempCookieFile, String> {
@@ -793,16 +866,16 @@ fn parse_yandex_target(input: &str) -> Option<YandexTarget> {
             }
             "track" => {
                 if let Some(tid) = parts.get(idx + 1) {
-                    let aid = (idx >= 2 && parts[idx - 2] == "album")
-                        .then(|| parts[idx - 1].to_string());
+                    let aid =
+                        (idx >= 2 && parts[idx - 2] == "album").then(|| parts[idx - 1].to_string());
                     return Some(YandexTarget::Track(aid, (*tid).to_string()));
                 }
             }
             "album" => {
-                if let Some(aid) = parts.get(idx + 1) {
-                    if parts.get(idx + 2) != Some(&"track") {
-                        return Some(YandexTarget::Album((*aid).to_string()));
-                    }
+                if let Some(aid) = parts.get(idx + 1)
+                    && parts.get(idx + 2) != Some(&"track")
+                {
+                    return Some(YandexTarget::Album((*aid).to_string()));
                 }
             }
             "artist" => {
@@ -846,7 +919,10 @@ fn curl_yandex_json(url: &str, cookie_file: Option<&Path>) -> Result<serde_json:
     Ok(json)
 }
 
-fn parse_yandex_track_obj(track: &serde_json::Value, fallback_album: &str) -> Option<RemoteTrackItem> {
+fn parse_yandex_track_obj(
+    track: &serde_json::Value,
+    fallback_album: &str,
+) -> Option<RemoteTrackItem> {
     let title = track
         .get("title")
         .and_then(|v| v.as_str())
@@ -864,25 +940,42 @@ fn parse_yandex_track_obj(track: &serde_json::Value, fallback_album: &str) -> Op
         })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Unknown artist".to_string());
-    let first_album = track.get("albums").and_then(|v| v.as_array()).and_then(|a| a.first());
+    let first_album = track
+        .get("albums")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
     let album_meta_title = first_album
         .and_then(|a| a.get("title"))
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let album_from_meta = album_meta_title.is_some();
-    let album = album_meta_title.unwrap_or_else(|| if fallback_album == "Яндекс Плейлист" { "" } else { fallback_album }).to_string();
+    let album = album_meta_title
+        .unwrap_or_else(|| {
+            if fallback_album == "Яндекс Плейлист" {
+                ""
+            } else {
+                fallback_album
+            }
+        })
+        .to_string();
     let duration_ms = track
         .get("durationMs")
         .and_then(|v| v.as_u64())
         .filter(|&d| d > 0);
-    let tid = track
-        .get("id")
-        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())));
-    let aid = first_album
-        .and_then(|a| a.get("id"))
-        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)));
-    let direct_url = tid.zip(aid).map(|(t, a)| format!("https://music.yandex.ru/album/{a}/track/{t}"));
+    let tid = track.get("id").and_then(|v| {
+        v.as_str()
+            .map(str::to_string)
+            .or_else(|| v.as_u64().map(|n| n.to_string()))
+    });
+    let aid = first_album.and_then(|a| a.get("id")).and_then(|v| {
+        v.as_u64()
+            .map(|n| n.to_string())
+            .or_else(|| v.as_str().map(str::to_string))
+    });
+    let direct_url = tid
+        .zip(aid)
+        .map(|(t, a)| format!("https://music.yandex.ru/album/{a}/track/{t}"));
     let cover_url = track
         .get("coverUri")
         .or_else(|| first_album.and_then(|a| a.get("coverUri")))
@@ -938,15 +1031,15 @@ fn hydrate_yandex_track_entries(
             let joined = chunk.join(",");
             for host in ["api.music.yandex.ru", "api.music.yandex.net"] {
                 let url = format!("https://{host}/tracks?track-ids={joined}");
-                if let Ok(json) = curl_yandex_json(&url, cookie_file) {
-                    if let Some(arr) = json.get("result").and_then(|v| v.as_array()) {
-                        for t in arr {
-                            if let Some(item) = parse_yandex_track_obj(t, fallback_album) {
-                                direct_items.push(item);
-                            }
+                if let Ok(json) = curl_yandex_json(&url, cookie_file)
+                    && let Some(arr) = json.get("result").and_then(|v| v.as_array())
+                {
+                    for t in arr {
+                        if let Some(item) = parse_yandex_track_obj(t, fallback_album) {
+                            direct_items.push(item);
                         }
-                        break;
                     }
+                    break;
                 }
             }
         }
@@ -964,7 +1057,8 @@ fn fetch_yandex_once(
     for host in hosts {
         let res: Result<(String, bool, Vec<RemoteTrackItem>), String> = match target {
             YandexTarget::PlaylistUuid(uuid) => {
-                let url = format!("https://{host}/playlist/{uuid}?rich-tracks=true&resume-stream=false");
+                let url =
+                    format!("https://{host}/playlist/{uuid}?rich-tracks=true&resume-stream=false");
                 curl_yandex_json(&url, cookie_file).map(|json| {
                     let result = json.get("result").cloned().unwrap_or_default();
                     let name = result
@@ -972,7 +1066,11 @@ fn fetch_yandex_once(
                         .and_then(|v| v.as_str())
                         .unwrap_or("Яндекс Плейлист")
                         .to_string();
-                    let entries = result.get("tracks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                    let entries = result
+                        .get("tracks")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
                     let items = hydrate_yandex_track_entries(&entries, &name, cookie_file);
                     (name, true, items)
                 })
@@ -986,7 +1084,11 @@ fn fetch_yandex_once(
                         .and_then(|v| v.as_str())
                         .unwrap_or("Яндекс Плейлист")
                         .to_string();
-                    let entries = result.get("tracks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                    let entries = result
+                        .get("tracks")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
                     let items = hydrate_yandex_track_entries(&entries, &name, cookie_file);
                     (name, true, items)
                 })
@@ -1015,12 +1117,17 @@ fn fetch_yandex_once(
             YandexTarget::Track(aid, tid) => {
                 let url = format!("https://{host}/tracks?track-ids={tid}");
                 curl_yandex_json(&url, cookie_file).map(|json| {
-                    let entries = json.get("result").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                    let entries = json
+                        .get("result")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
                     let mut items = hydrate_yandex_track_entries(&entries, "", cookie_file);
-                    if let (Some(a), Some(first)) = (aid.as_deref(), items.first_mut()) {
-                        if first.direct_url.is_none() {
-                            first.direct_url = Some(format!("https://music.yandex.ru/album/{a}/track/{tid}"));
-                        }
+                    if let (Some(a), Some(first)) = (aid.as_deref(), items.first_mut())
+                        && first.direct_url.is_none()
+                    {
+                        first.direct_url =
+                            Some(format!("https://music.yandex.ru/album/{a}/track/{tid}"));
                     }
                     let name = items.first().map(|i| i.title.clone()).unwrap_or_default();
                     (name, false, items)
@@ -1030,9 +1137,17 @@ fn fetch_yandex_once(
                 let url = format!("https://{host}/artists/{art_id}/tracks?page-size=100");
                 curl_yandex_json(&url, cookie_file).map(|json| {
                     let result = json.get("result").cloned().unwrap_or_default();
-                    let entries = result.get("tracks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-                    let items = hydrate_yandex_track_entries(&entries, "Яндекс Музыка", cookie_file);
-                    let name = items.first().map(|i| i.artist.clone()).unwrap_or_else(|| "Артист".into());
+                    let entries = result
+                        .get("tracks")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    let items =
+                        hydrate_yandex_track_entries(&entries, "Яндекс Музыка", cookie_file);
+                    let name = items
+                        .first()
+                        .map(|i| i.artist.clone())
+                        .unwrap_or_else(|| "Артист".into());
                     (name, true, items)
                 })
             }
@@ -1040,9 +1155,11 @@ fn fetch_yandex_once(
                 let status_url = format!("https://{host}/account/status");
                 match curl_yandex_json(&status_url, cookie_file) {
                     Ok(st) => {
-                        let uid = st
-                            .pointer("/result/account/uid")
-                            .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)));
+                        let uid = st.pointer("/result/account/uid").and_then(|v| {
+                            v.as_u64()
+                                .map(|n| n.to_string())
+                                .or_else(|| v.as_str().map(str::to_string))
+                        });
                         if let Some(uid) = uid {
                             let likes_url = format!("https://{host}/users/{uid}/likes/tracks");
                             curl_yandex_json(&likes_url, cookie_file).map(|json| {
@@ -1051,7 +1168,11 @@ fn fetch_yandex_once(
                                     .and_then(|v| v.as_array())
                                     .cloned()
                                     .unwrap_or_default();
-                                let items = hydrate_yandex_track_entries(&entries, "Мне нравится", cookie_file);
+                                let items = hydrate_yandex_track_entries(
+                                    &entries,
+                                    "Мне нравится",
+                                    cookie_file,
+                                );
                                 ("Мне нравится (Яндекс Музыка)".to_string(), true, items)
                             })
                         } else {
@@ -1065,7 +1186,10 @@ fn fetch_yandex_once(
 
         match res {
             Ok((name, make_pl, items)) if !items.is_empty() => return Ok((name, make_pl, items)),
-            Ok(_) => last_err = "Треки не найдены (возможно приватный плейлист или нужна авторизация)".into(),
+            Ok(_) => {
+                last_err =
+                    "Треки не найдены (возможно приватный плейлист или нужна авторизация)".into()
+            }
             Err(e) => last_err = e,
         }
     }
@@ -1080,7 +1204,8 @@ pub fn fetch_yandex_collection(
     cookie_attempts_list: &[(Option<String>, String)],
     stats: &ImportStats,
 ) -> Result<RemoteCollection, String> {
-    let target = parse_yandex_target(input).ok_or_else(|| "Неизвестная ссылка Яндекс Музыки".to_string())?;
+    let target =
+        parse_yandex_target(input).ok_or_else(|| "Неизвестная ссылка Яндекс Музыки".to_string())?;
     let mut errors = Vec::new();
 
     for (cookie_spec, label) in cookie_attempts_list {
@@ -1202,7 +1327,10 @@ pub fn fetch_spotify(kind: &str, id: &str) -> Result<RemoteCollection, String> {
             album: name.clone(),
             direct_url: None,
             cover_url: entity_cover.clone(),
-            duration_ms: entity.get("duration").and_then(|v| v.as_u64()).filter(|&d| d > 0),
+            duration_ms: entity
+                .get("duration")
+                .and_then(|v| v.as_u64())
+                .filter(|&d| d > 0),
             album_from_meta: false,
             expect_square_cover: true,
         });
@@ -1239,7 +1367,10 @@ pub fn fetch_spotify(kind: &str, id: &str) -> Result<RemoteCollection, String> {
                     album: album_label.clone(),
                     direct_url: None,
                     cover_url: album_cover.clone(),
-                    duration_ms: item.get("duration").and_then(|v| v.as_u64()).filter(|&d| d > 0),
+                    duration_ms: item
+                        .get("duration")
+                        .and_then(|v| v.as_u64())
+                        .filter(|&d| d > 0),
                     album_from_meta: kind == "album",
                     expect_square_cover: true,
                 });
@@ -1270,10 +1401,7 @@ fn clean_yt_artist(raw: &str) -> String {
 
 fn parse_flat_yt_entry(entry: &serde_json::Value, fallback_album: &str) -> Option<RemoteTrackItem> {
     let raw_title = entry.get("title").and_then(|v| v.as_str()).map(str::trim)?;
-    if raw_title.is_empty()
-        || raw_title == "[Private video]"
-        || raw_title == "[Deleted video]"
-    {
+    if raw_title.is_empty() || raw_title == "[Private video]" || raw_title == "[Deleted video]" {
         return None;
     }
 
@@ -1290,12 +1418,13 @@ fn parse_flat_yt_entry(entry: &serde_json::Value, fallback_album: &str) -> Optio
     let mut title = raw_title.to_string();
     if artist.is_empty() {
         for sep in [" — ", " – ", " - "] {
-            if let Some((a, t)) = raw_title.split_once(sep) {
-                if !a.trim().is_empty() && !t.trim().is_empty() {
-                    artist = clean_yt_artist(a);
-                    title = t.trim().to_string();
-                    break;
-                }
+            if let Some((a, t)) = raw_title.split_once(sep)
+                && !a.trim().is_empty()
+                && !t.trim().is_empty()
+            {
+                artist = clean_yt_artist(a);
+                title = t.trim().to_string();
+                break;
             }
         }
     }
@@ -1397,7 +1526,9 @@ pub fn resolve_yt_dlp_collection(
         cmd.arg(source);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
-        let mut child = cmd.spawn().map_err(|e| format!("Ошибка запуска yt-dlp: {e}"))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Ошибка запуска yt-dlp: {e}"))?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
@@ -1471,7 +1602,8 @@ pub fn resolve_yt_dlp_collection(
                 .and_then(|v| v.as_str())
                 .unwrap_or("Импорт")
                 .trim();
-            let name = if raw_name.eq_ignore_ascii_case("Liked Music") || source.contains("list=LM") {
+            let name = if raw_name.eq_ignore_ascii_case("Liked Music") || source.contains("list=LM")
+            {
                 if raw_name.is_empty() || raw_name.eq_ignore_ascii_case("Liked Music") {
                     "Мне нравится (YouTube Music)".to_string()
                 } else {
@@ -1482,14 +1614,17 @@ pub fn resolve_yt_dlp_collection(
             };
 
             let album_fallback = if is_playlist { "" } else { name.as_str() };
-            let items: Vec<RemoteTrackItem> = if let Some(entries) = root.get("entries").and_then(|v| v.as_array()) {
-                entries
-                    .iter()
-                    .filter_map(|e| parse_flat_yt_entry(e, album_fallback))
-                    .collect()
-            } else {
-                parse_flat_yt_entry(&root, album_fallback).into_iter().collect()
-            };
+            let items: Vec<RemoteTrackItem> =
+                if let Some(entries) = root.get("entries").and_then(|v| v.as_array()) {
+                    entries
+                        .iter()
+                        .filter_map(|e| parse_flat_yt_entry(e, album_fallback))
+                        .collect()
+                } else {
+                    parse_flat_yt_entry(&root, album_fallback)
+                        .into_iter()
+                        .collect()
+                };
 
             if !items.is_empty() {
                 return Ok(RemoteCollection {
@@ -1503,7 +1638,11 @@ pub fn resolve_yt_dlp_collection(
 
         errors.push(format!(
             "{label}: {}",
-            if err_tail.is_empty() { "пустой ответ / требуется вход" } else { &err_tail }
+            if err_tail.is_empty() {
+                "пустой ответ / требуется вход"
+            } else {
+                &err_tail
+            }
         ));
     }
 
@@ -1559,7 +1698,11 @@ pub fn run_yt_dlp(
         "jpg",
         "--embed-metadata",
         "--add-metadata",
-        if force_overwrite { "--force-overwrites" } else { "--no-overwrites" },
+        if force_overwrite {
+            "--force-overwrites"
+        } else {
+            "--no-overwrites"
+        },
         "--ffmpeg-location",
         &ffmpeg_dir.to_string_lossy(),
         "--print",
@@ -1580,7 +1723,9 @@ pub fn run_yt_dlp(
     cmd.arg(source);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
-    let mut child = cmd.spawn().map_err(|e| format!("Ошибка запуска yt-dlp: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Ошибка запуска yt-dlp: {e}"))?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
@@ -1672,7 +1817,10 @@ pub fn run_yt_dlp(
                 );
                 continue;
             }
-            if !trimmed.starts_with('[') && !trimmed.starts_with("WARNING:") && !trimmed.starts_with("ERROR:") {
+            if !trimmed.starts_with('[')
+                && !trimmed.starts_with("WARNING:")
+                && !trimmed.starts_with("ERROR:")
+            {
                 let path = PathBuf::from(trimmed);
                 if path.is_file() && library::is_audio(&path) {
                     files.push(path);
@@ -1725,15 +1873,14 @@ pub fn apply_clean_tags(path: &Path, meta: &RemoteTrackItem) {
     };
     let _ = library::write_tags(&args);
 
-    if let Some(ref cover_url) = meta.cover_url {
-        if let Ok(out) = Command::new(curl_bin())
+    if let Some(ref cover_url) = meta.cover_url
+        && let Ok(out) = Command::new(curl_bin())
             .args(["-fsL", "--max-time", "10", cover_url])
             .output()
-        {
-            if out.status.success() && out.stdout.len() >= 1024 {
-                let _ = library::write_cover(path, &out.stdout);
-            }
-        }
+        && out.status.success()
+        && out.stdout.len() >= 1024
+    {
+        let _ = library::write_cover(path, &out.stdout);
     }
 }
 
@@ -1844,15 +1991,17 @@ fn read_image_dimensions(path: &Path) -> Option<(u32, u32)> {
 
 /// Compare an existing local library track against incoming remote metadata and
 /// return a short Russian summary of mismatches, or `None` when they align.
-pub fn detect_track_mismatch(existing: &crate::model::Track, item: &RemoteTrackItem) -> Option<String> {
+pub fn detect_track_mismatch(
+    existing: &crate::model::Track,
+    item: &RemoteTrackItem,
+) -> Option<String> {
     let mut reasons = Vec::new();
 
-    if !is_placeholder_artist(&item.artist) {
-        if is_placeholder_artist(&existing.artist)
-            || norm_strict(&existing.artist) != norm_strict(&item.artist)
-        {
-            reasons.push("артист".to_string());
-        }
+    if !is_placeholder_artist(&item.artist)
+        && (is_placeholder_artist(&existing.artist)
+            || norm_strict(&existing.artist) != norm_strict(&item.artist))
+    {
+        reasons.push("артист".to_string());
     }
 
     if !item.title.trim().is_empty() && norm_strict(&existing.title) != norm_strict(&item.title) {
@@ -1866,14 +2015,15 @@ pub fn detect_track_mismatch(existing: &crate::model::Track, item: &RemoteTrackI
         reasons.push("альбом".to_string());
     }
 
-    if let Some(rem_ms) = item.duration_ms.filter(|&d| d > 0) {
-        if existing.duration_ms > 0 && existing.duration_ms.abs_diff(rem_ms) > 4000 {
-            reasons.push(format!(
-                "длит. {}≠{}",
-                fmt_mmss(existing.duration_ms),
-                fmt_mmss(rem_ms)
-            ));
-        }
+    if let Some(rem_ms) = item.duration_ms.filter(|&d| d > 0)
+        && existing.duration_ms > 0
+        && existing.duration_ms.abs_diff(rem_ms) > 4000
+    {
+        reasons.push(format!(
+            "длит. {}≠{}",
+            fmt_mmss(existing.duration_ms),
+            fmt_mmss(rem_ms)
+        ));
     }
 
     match existing.cover.as_deref().filter(|p| Path::new(p).is_file()) {
@@ -1953,8 +2103,12 @@ fn curl_lrclib(params: &[(&str, &str)]) -> Result<Vec<LrclibCandidate>, String> 
     Ok(parsed
         .into_iter()
         .filter(|c| {
-            c.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
-                || c.plain_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
+            c.synced_lyrics
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+                || c.plain_lyrics
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
         })
         .collect())
 }
@@ -1964,41 +2118,51 @@ pub fn search_lrclib(artist: &str, title: &str) -> Result<Vec<LrclibCandidate>, 
     let title = title.trim();
     let mut all: Vec<LrclibCandidate> = Vec::new();
 
-    if !artist.is_empty() && !title.is_empty() {
-        if let Ok(mut hits) = curl_lrclib(&[("artist_name", artist), ("track_name", title)]) {
-            all.append(&mut hits);
-        }
+    if !artist.is_empty()
+        && !title.is_empty()
+        && let Ok(mut hits) = curl_lrclib(&[("artist_name", artist), ("track_name", title)])
+    {
+        all.append(&mut hits);
     }
 
     let clean_a = clean_lyric_term(artist);
     let clean_t = clean_lyric_term(title);
     let has_synced = |items: &[LrclibCandidate]| {
-        items
-            .iter()
-            .any(|c| c.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty()))
+        items.iter().any(|c| {
+            c.synced_lyrics
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        })
     };
 
     // Also query broader `q` if exact tag search had no synced results yet.
     if all.is_empty() || !has_synced(&all) {
         let q = format!("{clean_a} {clean_t}").trim().to_string();
-        if !q.is_empty() {
-            if let Ok(mut hits) = curl_lrclib(&[("q", &q)]) {
-                all.append(&mut hits);
-            }
+        if !q.is_empty()
+            && let Ok(mut hits) = curl_lrclib(&[("q", &q)])
+        {
+            all.append(&mut hits);
         }
     }
 
-    if (all.is_empty() || !has_synced(&all)) && clean_t.chars().count() >= 2 {
-        if let Ok(mut hits) = curl_lrclib(&[("q", &clean_t)]) {
-            all.append(&mut hits);
-        }
+    if (all.is_empty() || !has_synced(&all))
+        && clean_t.chars().count() >= 2
+        && let Ok(mut hits) = curl_lrclib(&[("q", &clean_t)])
+    {
+        all.append(&mut hits);
     }
 
     // Drop empty entries, deduplicate and strictly put synced LRC hits first.
     let mut seen = std::collections::BTreeSet::new();
     all.retain(|c| {
-        let has_sync = c.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty());
-        let has_plain = c.plain_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let has_sync = c
+            .synced_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let has_plain = c
+            .plain_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
         if !has_sync && !has_plain {
             return false;
         }
@@ -2011,7 +2175,10 @@ pub fn search_lrclib(artist: &str, title: &str) -> Result<Vec<LrclibCandidate>, 
         seen.insert(key)
     });
     all.sort_by_key(|c| {
-        if c.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+        if c.synced_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        {
             0u8
         } else {
             1u8
@@ -2067,7 +2234,11 @@ fn assets_for_platform(
                 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
                 "yt-dlp",
             ),
-            _ => return Err(format!("Неподдерживаемая ОС для автоустановки: {os}/{arch}")),
+            _ => {
+                return Err(format!(
+                    "Неподдерживаемая ОС для автоустановки: {os}/{arch}"
+                ));
+            }
         };
         out.push(DepAsset {
             tool: "yt-dlp",
@@ -2199,21 +2370,15 @@ fn parse_last_content_length(raw_headers: &str) -> Option<u64> {
             continue;
         }
         seen_header = true;
-        if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                if let Ok(len) = v.trim().parse::<u64>() {
-                    if len > 0 {
-                        current = Some(len);
-                    }
-                }
-            }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+            && let Ok(len) = v.trim().parse::<u64>()
+            && len > 0
+        {
+            current = Some(len);
         }
     }
-    if seen_header {
-        current
-    } else {
-        last
-    }
+    if seen_header { current } else { last }
 }
 
 fn probe_content_length(url: &str) -> Option<u64> {
@@ -2288,8 +2453,7 @@ fn install_binary_file(src: &Path, dest: &Path, verify_flag: &str) -> Result<(),
     if dest.exists() {
         let _ = fs::remove_file(dest);
     }
-    fs::rename(&part, dest)
-        .map_err(|e| format!("Не удалось сохранить {}: {e}", dest.display()))?;
+    fs::rename(&part, dest).map_err(|e| format!("Не удалось сохранить {}: {e}", dest.display()))?;
 
     #[cfg(target_os = "macos")]
     {
@@ -2306,7 +2470,9 @@ fn install_binary_file(src: &Path, dest: &Path, verify_flag: &str) -> Result<(),
     if !check.status.success() {
         return Err(format!(
             "Установленный файл {} вернул ошибку при проверке",
-            dest.file_name().and_then(|s| s.to_str()).unwrap_or("binary")
+            dest.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("binary")
         ));
     }
     Ok(())
@@ -2354,10 +2520,9 @@ fn unpack_zip(archive: &Path, dest_dir: &Path) -> Result<(), String> {
             .arg("-d")
             .arg(dest_dir)
             .output()
+            && out.status.success()
         {
-            if out.status.success() {
-                return Ok(());
-            }
+            return Ok(());
         }
         if let Ok(out) = Command::new("tar")
             .arg("-xf")
@@ -2365,10 +2530,9 @@ fn unpack_zip(archive: &Path, dest_dir: &Path) -> Result<(), String> {
             .arg("-C")
             .arg(dest_dir)
             .output()
+            && out.status.success()
         {
-            if out.status.success() {
-                return Ok(());
-            }
+            return Ok(());
         }
         let out = Command::new("python3")
             .args(["-m", "zipfile", "-e"])
@@ -2627,7 +2791,11 @@ pub fn install_dependencies(app: &AppHandle, reinstall: bool) -> Result<Download
             None,
         );
 
-        let verify_flag = if asset.tool == "ffmpeg" { "-version" } else { "--version" };
+        let verify_flag = if asset.tool == "ffmpeg" {
+            "-version"
+        } else {
+            "--version"
+        };
 
         let install_res: Result<(), String> = match &asset.kind {
             AssetKind::DirectBinary { target } => {
@@ -2657,7 +2825,11 @@ pub fn install_dependencies(app: &AppHandle, reinstall: bool) -> Result<Download
                         let Some(src_bin) = found else {
                             return Err(format!("В архиве {} не найден {target}", asset.label));
                         };
-                        let flag = if target.starts_with("ff") { "-version" } else { "--version" };
+                        let flag = if target.starts_with("ff") {
+                            "-version"
+                        } else {
+                            "--version"
+                        };
                         install_binary_file(&src_bin, &bin_dir.join(target), flag)?;
                         installed += 1;
                     }
@@ -2772,7 +2944,10 @@ mod tests {
 
     #[test]
     fn image_dims_parse_png_and_jpeg() {
-        assert_eq!(parse_image_dimensions(&png_header(600, 600)), Some((600, 600)));
+        assert_eq!(
+            parse_image_dimensions(&png_header(600, 600)),
+            Some((600, 600))
+        );
         let jpg = [
             0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x02,
             0xD0, 0x05, 0x00, 0x01, 0x01, 0x11, 0x00,
@@ -2823,14 +2998,26 @@ mod tests {
         let win_x64 = assets_for_platform("windows", "x86_64", true, true, true).unwrap();
         assert_eq!(win_x64.len(), 3);
         assert!(win_x64[0].url.ends_with("/yt-dlp.exe"));
-        assert!(win_x64[1].url.ends_with("/ffmpeg-master-latest-win64-gpl.zip"));
+        assert!(
+            win_x64[1]
+                .url
+                .ends_with("/ffmpeg-master-latest-win64-gpl.zip")
+        );
         assert!(win_x64[2].url.ends_with("/deno-x86_64-pc-windows-msvc.zip"));
 
         let lin_arm = assets_for_platform("linux", "aarch64", true, true, true).unwrap();
         assert_eq!(lin_arm.len(), 3);
         assert!(lin_arm[0].url.ends_with("/yt-dlp_linux_aarch64"));
-        assert!(lin_arm[1].url.ends_with("/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"));
-        assert!(lin_arm[2].url.ends_with("/deno-aarch64-unknown-linux-gnu.zip"));
+        assert!(
+            lin_arm[1]
+                .url
+                .ends_with("/ffmpeg-master-latest-linuxarm64-gpl.tar.xz")
+        );
+        assert!(
+            lin_arm[2]
+                .url
+                .ends_with("/deno-aarch64-unknown-linux-gnu.zip")
+        );
     }
 
     #[test]
