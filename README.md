@@ -78,11 +78,12 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Выпуск релиза (CI)
 
-Workflow [.github/workflows/release.yml](.github/workflows/release.yml) собирает подписанные артефакты и `latest.json` под macOS (ARM64 + Intel), Windows и Linux при пуше тега вида `v*`:
+Workflow [.github/workflows/release.yml](.github/workflows/release.yml) собирает артефакты под macOS (ARM64 + Intel), Windows и Linux при пуше тега вида `v*` и публикует GitHub Release:
 
-1. Секрет `TAURI_SIGNING_PRIVATE_KEY` (приватный ключ под пару к `plugins.updater.pubkey` в `src-tauri/tauri.conf.json`) и при наличии `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` должны быть добавлены в GitHub Repository Secrets.
-2. Повысить версию в `package.json`, `src-tauri/tauri.conf.json` и `src-tauri/Cargo.toml`.
-3. Поставить и запушить тег `git tag v0.1.1 && git push origin v0.1.1`.
+1. Повысить версию в `package.json`, `src-tauri/tauri.conf.json` и `src-tauri/Cargo.toml`.
+2. Поставить и запушить тег: `git tag v0.2.0 && git push origin v0.2.0`.
+
+Сборки подписаны ad-hoc (без Apple Developer ID), поэтому macOS Gatekeeper может попросить открыть приложение через **ПКМ → Открыть**. Автообновление через `latest.json` в CI отключено; чтобы вернуть его, уберите `--config src-tauri/tauri.ci.conf.json` из workflow и добавьте секреты `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Структура проекта
 

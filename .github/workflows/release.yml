@@ -17,16 +17,16 @@ jobs:
         include:
           - platform: macos-latest
             target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --config src-tauri/tauri.ci.conf.json
           - platform: macos-latest
             target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --config src-tauri/tauri.ci.conf.json
           - platform: ubuntu-22.04
             target: ''
-            args: ''
+            args: --config src-tauri/tauri.ci.conf.json
           - platform: windows-latest
             target: ''
-            args: ''
+            args: --config src-tauri/tauri.ci.conf.json
 
     runs-on: ${{ matrix.platform }}
     outputs:
@@ -67,15 +67,11 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: Resonance v__VERSION__
           releaseDraft: true
           generateReleaseNotes: true
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
   finalize:
