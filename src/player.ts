@@ -225,6 +225,7 @@ export class Player {
     if (!this.current) return;
 
     if (automatic && this.repeat === 'one') {
+      this.cancelFade();
       this.audio.currentTime = 0;
       this.playedForId = null;
       this.play();
@@ -319,7 +320,14 @@ export class Player {
 
   setRepeat(mode: RepeatMode): void {
     this.repeat = mode;
+    this.applyLoop();
     this.emit('state');
+  }
+
+  /** Native element looping is the only reliable way to repeat one track on WebKit. */
+  private applyLoop(): void {
+    const looping = this.repeat === 'one';
+    for (const deck of this.decks) deck.loop = looping;
   }
 
   cycleRepeat(): RepeatMode {
@@ -333,6 +341,7 @@ export class Player {
     this.setVolume(settings.volume);
     this.shuffle = settings.shuffle;
     this.repeat = settings.repeat;
+    this.applyLoop();
     this.setCrossfade(settings.crossfadeSecs);
     this.setEq(settings.eqEnabled, settings.eqGains);
     this.setNormalize(settings.normalize);
@@ -475,7 +484,7 @@ export class Player {
   }
 
   private startCrossfade(): void {
-    if (this.fading || !this.graph.active || this.crossfadeSecs <= 0) return;
+    if (this.fading || !this.graph.active || this.crossfadeSecs <= 0 || this.repeat === 'one') return;
 
     const nextPos =
       this.pos + 1 < this.order.length ? this.pos + 1 : this.repeat === 'all' ? 0 : -1;
